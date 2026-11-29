@@ -1,7 +1,7 @@
-from datetime import datetime, date, time
+from datetime import datetime, date, time, timedelta
 from typing import List, Dict, Optional, Tuple
 
-
+BOOKING_BUFFER_MINUTES = 10
 
 class Booking:
     """Запись брони или блокировки места."""
@@ -49,8 +49,19 @@ class ParkSpace:
 
     @staticmethod
     def _intervals_overlap(s1: time, e1: time, s2: time, e2: time) -> bool:
-        """Проверка пересечения двух интервалов [s1, e1) и [s2, e2)."""
-        return s1 < e2 and s2 < e1
+        """Проверка пересечения интервалов с буфером 10 минут."""
+
+        base_day = date(2000, 1, 1)
+
+        start1 = datetime.combine(base_day, s1)
+        end1 = datetime.combine(base_day, e1)
+
+        start2 = datetime.combine(base_day, s2)
+        end2 = datetime.combine(base_day, e2)
+
+        buffer = timedelta(minutes=BOOKING_BUFFER_MINUTES)
+
+        return start1 < end2 + buffer and start2 < end1 + buffer
 
     def _place_exists(self, place_id: str) -> bool:
         return any(p["id"] == place_id for p in self.places)
@@ -77,9 +88,11 @@ class ParkSpace:
         for rec in self._active_records_for(place_id, day):
             if self._intervals_overlap(start, end, rec.start, rec.end):
                 kind = "бронь" if rec.kind == "booking" else "блокировка"
-                return False, (f"Выбранное время занято ({kind} "
-                               f"{rec.start.strftime('%H:%M')}–"
-                               f"{rec.end.strftime('%H:%M')}).")
+                return False, (f"Конфликт интервалов ({kind} "
+               f"{rec.start.strftime('%H:%M')}–"
+               f"{rec.end.strftime('%H:%M')}). "
+               f"Необходим промежуток не менее "
+               f"{BOOKING_BUFFER_MINUTES} минут.")
 
         return True, "Место доступно."
 
@@ -110,8 +123,10 @@ class ParkSpace:
             return False, "Время окончания должно быть позже времени начала."
         for rec in self._active_records_for(place_id, day):
             if self._intervals_overlap(start, end, rec.start, rec.end):
-                return False, ("На выбранный интервал уже есть запись. "
-                               "Выберите другой интервал.")
+                return False, ("Конфликт с существующей записью. "
+               f"Необходим промежуток не менее "
+               f"{BOOKING_BUFFER_MINUTES} минут. "
+               "Выберите другой интервал.")
         rec = Booking(self._new_id(), place_id, day, start, end,
                       kind="block", owner="admin")
         self.bookings.append(rec)

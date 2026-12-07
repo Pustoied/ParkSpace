@@ -1,340 +1,345 @@
-from datetime import datetime, date, time, timedelta
-from typing import List, Dict, Optional, Tuple
+from datetime import datetime, date, time
 
-BOOKING_BUFFER_MINUTES = 10
-
-class Booking:
-    """Запись брони или блокировки места."""
-
-    def __init__(self, booking_id: int, place: str, day: date,
-                 start: time, end: time, kind: str = "booking",
-                 owner: str = "user"):
-        self.id = booking_id
-        self.place = place
-        self.day = day
-        self.start = start
-        self.end = end
-        self.kind = kind          
-        self.owner = owner        
-        self.cancelled = False
-
-    def __repr__(self) -> str:
-        status = "отменена" if self.cancelled else "активна"
-        kind = "бронь" if self.kind == "booking" else "блокировка"
-        return (f"[{self.id}] {self.place} | {self.day.strftime('%d.%m.%Y')} "
-                f"| {self.start.strftime('%H:%M')}–{self.end.strftime('%H:%M')} "
-                f"| {kind} | {status}")
+from booking_service import BookingService
 
 
-class ParkSpace:
-    """Хранилище мест и броней + бизнес-логика."""
+DRIVER_ID = "DRIVER-01"
+ADMIN_ID = "ADMIN-01"
+
+
+class ConsoleUI:
 
     def __init__(self):
-        self.places: List[Dict[str, str]] = [
-            {"id": "A-01", "zone": "Зона A"},
-            {"id": "A-02", "zone": "Зона A"},
-            {"id": "A-03", "zone": "Зона A"},
-            {"id": "B-01", "zone": "Зона B"},
-            {"id": "B-02", "zone": "Зона B"},
-            {"id": "C-01", "zone": "Зона C"},
-        ]
-        self.bookings: List[Booking] = []
-        self._next_id = 1
-
-
-    def _new_id(self) -> int:
-        bid = self._next_id
-        self._next_id += 1
-        return bid
+        self._service = BookingService()
+        self._user_id = DRIVER_ID
 
     @staticmethod
-    def _intervals_overlap(s1: time, e1: time, s2: time, e2: time) -> bool:
-        """Проверка пересечения интервалов с буфером 10 минут."""
+    def print_header(title):
+        print("\n" + "=" * 60)
+        print(title.center(60))
+        print("=" * 60)
 
-        base_day = date(2000, 1, 1)
+    @staticmethod
+    def print_result(result):
+        symbol = "+" if result.success else "-"
+        print(f"\n[{symbol}] {result.code}")
+        print(result.message)
 
-        start1 = datetime.combine(base_day, s1)
-        end1 = datetime.combine(base_day, e1)
+    @staticmethod
+    def ask_date():
+        while True:
+            value = input("Дата (ДД.ММ.ГГГГ): ").strip()
 
-        start2 = datetime.combine(base_day, s2)
-        end2 = datetime.combine(base_day, e2)
+            if value.lower() == "q":
+                return None
 
-        buffer = timedelta(minutes=BOOKING_BUFFER_MINUTES)
+            try:
+                return datetime.strptime(
+                    value, "%d.%m.%Y"
+                ).date()
 
-        return start1 < end2 + buffer and start2 < end1 + buffer
+            except ValueError:
+                print("Некорректный формат даты.")
 
-    def _place_exists(self, place_id: str) -> bool:
-        return any(p["id"] == place_id for p in self.places)
+    @staticmethod
+    def ask_time(prompt):
+        while True:
+            value = input(prompt).strip()
 
-    def _active_records_for(self, place_id: str, day: date) -> List[Booking]:
-        return [b for b in self.bookings
-                if b.place == place_id and b.day == day and not b.cancelled]
+            if value.lower() == "q":
+                return None
 
- 
+            try:
+                return datetime.strptime(
+                    value, "%H:%M"
+                ).time()
 
-    def check_availability(self, place_id: str, day: date,
-                           start: time, end: time) -> Tuple[bool, str]:
-     
+            except ValueError:
+                print("Некорректный формат времени.")
 
-        if not place_id or day is None or start is None or end is None:
-            return False, "Заполните все обязательные поля (место, дата, начало, конец)."
+    def ask_interval(self):
 
-        if not self._place_exists(place_id):
-            return False, f"Место {place_id} не найдено."
+        place_id = input(
+            "Парковочное место: "
+        ).strip().upper()
 
-        if end <= start:
-            return False, "Время окончания должно быть позже времени начала."
-
-        for rec in self._active_records_for(place_id, day):
-            if self._intervals_overlap(start, end, rec.start, rec.end):
-                kind = "бронь" if rec.kind == "booking" else "блокировка"
-                return False, (f"Конфликт интервалов ({kind} "
-               f"{rec.start.strftime('%H:%M')}–"
-               f"{rec.end.strftime('%H:%M')}). "
-               f"Необходим промежуток не менее "
-               f"{BOOKING_BUFFER_MINUTES} минут.")
-
-        return True, "Место доступно."
-
-    def create_booking(self, place_id: str, day: date,
-                       start: time, end: time) -> Tuple[bool, str]:
-        ok, msg = self.check_availability(place_id, day, start, end)
-        if not ok:
-            return False, msg
-        rec = Booking(self._new_id(), place_id, day, start, end,
-                      kind="booking", owner="user")
-        self.bookings.append(rec)
-        return True, (f"Бронь создана: {rec.place}, "
-                      f"{rec.day.strftime('%d.%m.%Y')}, "
-                      f"{rec.start.strftime('%H:%M')}–{rec.end.strftime('%H:%M')}. ID={rec.id}")
-
-    def cancel_booking(self, booking_id: int) -> Tuple[bool, str]:
-        for rec in self.bookings:
-            if rec.id == booking_id and rec.kind == "booking" and not rec.cancelled:
-                rec.cancelled = True
-                return True, f"Бронь ID={booking_id} отменена."
-        return False, "Бронь не найдена или уже отменена."
-
-    def block_place(self, place_id: str, day: date,
-                    start: time, end: time) -> Tuple[bool, str]:
-        if not self._place_exists(place_id):
-            return False, f"Место {place_id} не найдено."
-        if end <= start:
-            return False, "Время окончания должно быть позже времени начала."
-        for rec in self._active_records_for(place_id, day):
-            if self._intervals_overlap(start, end, rec.start, rec.end):
-                return False, ("Конфликт с существующей записью. "
-               f"Необходим промежуток не менее "
-               f"{BOOKING_BUFFER_MINUTES} минут. "
-               "Выберите другой интервал.")
-        rec = Booking(self._new_id(), place_id, day, start, end,
-                      kind="block", owner="admin")
-        self.bookings.append(rec)
-        return True, f"Место {place_id} заблокировано (ID={rec.id})."
-
-    def list_places(self, day: Optional[date] = None,
-                    start: Optional[time] = None,
-                    end: Optional[time] = None) -> List[Tuple[str, str, str]]:
-        """
-        Возвращает список (id, зона, статус) для отображения.
-        Если day/start/end не заданы — статус не вычисляется.
-        """
-        result = []
-        for p in self.places:
-            status = "—"
-            if day and start and end:
-                ok, _ = self.check_availability(p["id"], day, start, end)
-                status = "свободно" if ok else "занято"
-            result.append((p["id"], p["zone"], status))
-        return result
-
-
-
-def parse_date(s: str) -> Optional[date]:
-    try:
-        return datetime.strptime(s.strip(), "%d.%m.%Y").date()
-    except ValueError:
-        return None
-
-
-def parse_time(s: str) -> Optional[time]:
-    for fmt in ("%H:%M", "%H.%M"):
-        try:
-            return datetime.strptime(s.strip(), fmt).time()
-        except ValueError:
-            continue
-    return None
-
-
-def print_header(title: str) -> None:
-    line = "=" * 60
-    print("\n" + line)
-    print(title.center(60))
-    print(line)
-
-
-def print_places(app: ParkSpace, day: Optional[date] = None,
-                 start: Optional[time] = None,
-                 end: Optional[time] = None) -> None:
-    print(f"{'Место':<8}{'Зона':<12}{'Статус':<12}")
-    print("-" * 32)
-    for pid, zone, status in app.list_places(day, start, end):
-        print(f"{pid:<8}{zone:<12}{status:<12}")
-
-
-def ask_date(prompt: str = "Дата (ДД.ММ.ГГГГ): ") -> Optional[date]:
-    while True:
-        s = input(prompt).strip()
-        if s.lower() in ("q", "quit", "exit"):
+        if place_id.lower() == "q":
             return None
-        d = parse_date(s)
-        if d:
-            return d
-        print("  ! Неверный формат даты. Пример: 20.11.2026")
 
+        day = self.ask_date()
 
-def ask_time(prompt: str) -> Optional[time]:
-    while True:
-        s = input(prompt).strip()
-        if s.lower() in ("q", "quit", "exit"):
+        if day is None:
             return None
-        t = parse_time(s)
-        if t:
-            return t
-        print("  ! Неверный формат времени. Пример: 10:30")
 
+        start = self.ask_time(
+            "Время начала (ЧЧ:ММ): "
+        )
 
-def menu_create_booking(app: ParkSpace) -> None:
-    print_header("Создание брони")
-    print_places(app)
-    place = input("Место (например, A-01): ").strip().upper()
-    day = ask_date()
-    if day is None:
-        return
-    start = ask_time("Время начала (ЧЧ:ММ): ")
-    if start is None:
-        return
-    end = ask_time("Время окончания (ЧЧ:ММ): ")
-    if end is None:
-        return
-    ok, msg = app.create_booking(place, day, start, end)
-    print(("\n  ✓ " if ok else "\n  ✗ ") + msg)
+        if start is None:
+            return None
 
+        end = self.ask_time(
+            "Время окончания (ЧЧ:ММ): "
+        )
 
-def menu_cancel_booking(app: ParkSpace) -> None:
-    print_header("Отмена брони")
-    active = [b for b in app.bookings if b.kind == "booking" and not b.cancelled]
-    if not active:
-        print("Активных броней нет.")
-        return
-    for b in active:
-        print(b)
-    try:
-        bid = int(input("Введите ID брони для отмены: ").strip())
-    except ValueError:
-        print("  ! Нужно ввести число.")
-        return
-    ok, msg = app.cancel_booking(bid)
-    print(("\n  ✓ " if ok else "\n  ✗ ") + msg)
+        if end is None:
+            return None
 
+        return place_id, day, start, end
 
-def menu_check_availability(app: ParkSpace) -> None:
-    print_header("Просмотр доступности")
-    day = ask_date()
-    if day is None:
-        return
-    start = ask_time("Время начала (ЧЧ:ММ): ")
-    if start is None:
-        return
-    end = ask_time("Время окончания (ЧЧ:ММ): ")
-    if end is None:
-        return
-    print()
-    print_places(app, day, start, end)
+    # Просмотр парковочных мест
+    def show_places(self):
 
+        self.print_header("Парковочные места")
 
-def menu_block_place(app: ParkSpace) -> None:
-    print_header("Блокировка места (администратор)")
-    print_places(app)
-    place = input("Место для блокировки: ").strip().upper()
-    day = ask_date()
-    if day is None:
-        return
-    start = ask_time("Время начала блокировки: ")
-    if start is None:
-        return
-    end = ask_time("Время окончания блокировки: ")
-    if end is None:
-        return
-    ok, msg = app.block_place(place, day, start, end)
-    print(("\n  ✓ " if ok else "\n  ✗ ") + msg)
+        result = self._service.list_places()
 
+        if not result.success:
+            self.print_result(result)
+            return
 
-def menu_show_all(app: ParkSpace) -> None:
-    print_header("Все записи")
-    if not app.bookings:
-        print("Записей нет.")
-        return
-    for b in app.bookings:
-        print(b)
+        print(f"{'Место':<12}{'Зона':<15}")
+        print("-" * 27)
 
+        for place in result.data:
+            print(
+                f"{place.place_id:<12}"
+                f"{place.zone:<15}"
+            )
 
-def main() -> None:
-    app = ParkSpace()
-    app.create_booking("A-01", date(2026, 11, 20), time(10, 0), time(11, 0))
-    app.block_place("B-01", date(2026, 11, 20), time(9, 0), time(12, 0))
+    # Проверка доступности места
+    def check_availability(self):
 
-    while True:
-        print_header("ParkSpace — бронирование парковочного места")
-        print("1. Показать доступность мест на интервал")
-        print("2. Создать бронь")
-        print("3. Отменить бронь")
-        print("4. Заблокировать место (администратор)")
-        print("5. Показать все записи")
-        print("0. Выход")
-        choice = input("\nВыберите пункт: ").strip()
+        self.print_header("Проверка доступности")
 
-        if choice == "1":
-            menu_check_availability(app)
-        elif choice == "2":
-            menu_create_booking(app)
-        elif choice == "3":
-            menu_cancel_booking(app)
-        elif choice == "4":
-            menu_block_place(app)
-        elif choice == "5":
-            menu_show_all(app)
-        elif choice == "0":
-            print("До свидания!")
-            break
+        self.show_places()
+
+        interval = self.ask_interval()
+
+        if interval is None:
+            return
+
+        result = self._service.check_availability(
+            *interval
+        )
+
+        self.print_result(result)
+
+    # Просмотр доступности всех мест
+    def show_availability(self):
+
+        self.print_header("Доступность парковочных мест")
+
+        day = self.ask_date()
+
+        if day is None:
+            return
+
+        start = self.ask_time(
+            "Время начала (ЧЧ:ММ): "
+        )
+
+        if start is None:
+            return
+
+        end = self.ask_time(
+            "Время окончания (ЧЧ:ММ): "
+        )
+
+        if end is None:
+            return
+
+        places = self._service.list_places()
+
+        if not places.success:
+            self.print_result(places)
+            return
+
+        print(f"\n{'Место':<10}{'Статус':<20}")
+        print("-" * 30)
+
+        for place in places.data:
+
+            result = self._service.check_availability(
+                place.place_id, day, start, end
+            )
+
+            if result.code == "VALIDATION_ERROR":
+                self.print_result(result)
+                return
+
+            status = (
+                "Свободно" if result.success
+                else "Недоступно"
+            )
+
+            print(f"{place.place_id:<10}{status:<20}")
+
+    # Создание бронирования
+    def create_booking(self):
+
+        self.print_header("Создание бронирования")
+
+        self.show_places()
+
+        interval = self.ask_interval()
+
+        if interval is None:
+            return
+
+        result = self._service.create_booking(
+            self._user_id, *interval
+        )
+
+        self.print_result(result)
+
+    # Отмена бронирования
+    def cancel_booking(self):
+
+        self.print_header("Отмена бронирования")
+
+        booking_id = input(
+            "Идентификатор бронирования: "
+        ).strip().upper()
+
+        result = self._service.cancel_booking(
+            self._user_id, booking_id
+        )
+
+        self.print_result(result)
+
+    # Блокировка парковочного места
+    def block_place(self):
+
+        self.print_header("Блокировка места")
+
+        self.show_places()
+
+        interval = self.ask_interval()
+
+        if interval is None:
+            return
+
+        result = self._service.block_place(
+            self._user_id, *interval
+        )
+
+        self.print_result(result)
+
+    # Просмотр записей
+    def show_records(self):
+
+        self.print_header("Записи системы")
+
+        result = self._service.list_records()
+
+        if not result.success:
+            self.print_result(result)
+            return
+
+        if not result.data:
+            print("Записей нет.")
+            return
+
+        for record in result.data:
+
+            if hasattr(record, "booking_id"):
+                record_id = record.booking_id
+                kind = "Бронирование"
+            else:
+                record_id = record.block_id
+                kind = "Блокировка"
+
+            status = (
+                "Отменена" if record.cancelled
+                else "Активна"
+            )
+
+            print(
+                f"{record_id} | "
+                f"{kind} | "
+                f"{record.user_id} | "
+                f"{record.place_id} | "
+                f"{record.day:%d.%m.%Y} | "
+                f"{record.start:%H:%M}–"
+                f"{record.end:%H:%M} | "
+                f"{status}"
+            )
+
+    # Переключение учебной роли
+    def switch_role(self):
+
+        if self._user_id == DRIVER_ID:
+            self._user_id = ADMIN_ID
         else:
-            print("  ! Неизвестный пункт меню.")
+            self._user_id = DRIVER_ID
 
+        print(
+            f"Текущий пользователь: {self._user_id}"
+        )
 
+    # Основное меню
+    def run(self):
 
-def run_tests() -> None:
-    print_header("Запуск тестов")
-    app = ParkSpace()
+        while True:
 
-    ok1, msg1 = app.create_booking("A-01", date(2026, 11, 20),
-                                   time(10, 0), time(11, 0))
-    print("Тест 1 (корректный):", "OK" if ok1 else "FAIL", "—", msg1)
+            self.print_header("ParkSpace")
 
-    ok2, msg2 = app.create_booking("A-01", date(2026, 11, 20),
-                                   time(10, 30), time(11, 30))
-    print("Тест 2 (ошибочный):",
-          "OK (ожидался отказ)" if not ok2 else "FAIL (бронь не должна создаваться)",
-          "—", msg2)
+            role = (
+                "Водитель"
+                if self._user_id == DRIVER_ID
+                else "Администратор"
+            )
 
-    ok3, msg3 = app.create_booking("A-02", date(2026, 11, 20),
-                                   time(12, 0), time(11, 0))
-    print("Тест 3 (неверный интервал):",
-          "OK (ожидался отказ)" if not ok3 else "FAIL", "—", msg3)
+            print(f"Текущая роль: {role}")
+            print(f"Пользователь: {self._user_id}")
+
+            print("\n1. Список парковочных мест")
+            print("2. Проверить доступность места")
+            print("3. Доступность всех мест")
+            print("4. Создать бронирование")
+            print("5. Отменить бронирование")
+            print("6. Заблокировать место")
+            print("7. Просмотреть записи")
+            print("8. Переключить роль")
+            print("0. Выход")
+
+            choice = input(
+                "\nВыберите действие: "
+            ).strip()
+
+            if choice == "1":
+                self.show_places()
+
+            elif choice == "2":
+                self.check_availability()
+
+            elif choice == "3":
+                self.show_availability()
+
+            elif choice == "4":
+                self.create_booking()
+
+            elif choice == "5":
+                self.cancel_booking()
+
+            elif choice == "6":
+                self.block_place()
+
+            elif choice == "7":
+                self.show_records()
+
+            elif choice == "8":
+                self.switch_role()
+
+            elif choice == "0":
+                print("До свидания!")
+                break
+
+            else:
+                print("Неизвестный пункт меню.")
 
 
 if __name__ == "__main__":
-    import sys
-    if len(sys.argv) > 1 and sys.argv[1] == "--test":
-        run_tests()
-    else:
-        main()
+    app = ConsoleUI()
+    app.run()

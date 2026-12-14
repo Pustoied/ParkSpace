@@ -1,5 +1,6 @@
 from datetime import date, time
 from typing import Optional
+from copy import deepcopy
 
 from models import Booking, Block, ApiResult
 from storage import InMemoryStorage
@@ -25,7 +26,7 @@ class BookingService:
             True,
             "OK",
             "Список парковочных мест получен.",
-            self._storage.list_places()
+            deepcopy(self._storage.list_places())
         )
 
     # API-02. Проверка доступности
@@ -140,7 +141,7 @@ class BookingService:
             f"Место: {place_id}. "
             f"Дата: {day:%d.%m.%Y}. "
             f"Интервал: {start:%H:%M}–{end:%H:%M}.",
-            booking
+            deepcopy(booking)
         )
 
     # API-04. Отмена бронирования
@@ -193,7 +194,7 @@ class BookingService:
             True,
             "CANCELLED",
             f"Бронирование {booking_id} отменено.",
-            booking
+            deepcopy(booking)
         )
 
     # API-05. Блокировка парковочного места
@@ -238,7 +239,7 @@ class BookingService:
             f"ID: {block.block_id}. "
             f"Дата: {day:%d.%m.%Y}. "
             f"Интервал: {start:%H:%M}–{end:%H:%M}.",
-            block
+            deepcopy(block)
         )
 
     # Дополнительная операция просмотра записей
@@ -250,8 +251,8 @@ class BookingService:
         )
 
         return ApiResult(
-            True,
-            "OK",
-            "Список записей получен.",
-            records
+        True,
+        "OK",
+        "Список записей получен.",
+     deepcopy(records)
         )

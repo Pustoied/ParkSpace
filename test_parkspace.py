@@ -348,5 +348,180 @@ class TestDataOperations(unittest.TestCase):
         self.assertEqual(result.code, "AVAILABLE")
 
 
+class TestExtendedAvailability(unittest.TestCase):
+
+    def setUp(self):
+        self.service = BookingService()
+        self.day = date(2026, 12, 10)
+
+    def prepare_booking(self):
+        result = self.service.create_booking(
+            "DRIVER-01",
+            "A-01",
+            self.day,
+            time(10, 0),
+            time(11, 0)
+        )
+
+        self.assertTrue(result.success)
+        return result
+
+    # TC-25. Промежуток 11 минут
+    def test_eleven_minutes(self):
+
+        self.prepare_booking()
+
+        result = self.service.check_availability(
+            "A-01",
+            self.day,
+            time(11, 11),
+            time(12, 11)
+        )
+
+        self.assertTrue(result.success)
+        self.assertEqual(result.code, "AVAILABLE")
+
+    # TC-26. Промежуток 9 минут до бронирования
+    def test_nine_minutes_before(self):
+
+        self.prepare_booking()
+
+        result = self.service.check_availability(
+            "A-01",
+            self.day,
+            time(9, 0),
+            time(9, 51)
+        )
+
+        self.assertFalse(result.success)
+        self.assertEqual(result.code, "CONFLICT")
+
+    # TC-27. Промежуток 10 минут после блокировки
+    def test_exact_buffer_after_block(self):
+
+        block = self.service.block_place(
+            "ADMIN-01",
+            "A-01",
+            self.day,
+            time(10, 0),
+            time(11, 0)
+        )
+
+        self.assertTrue(block.success)
+
+        result = self.service.check_availability(
+            "A-01",
+            self.day,
+            time(11, 10),
+            time(12, 10)
+        )
+
+        self.assertTrue(result.success)
+        self.assertEqual(result.code, "AVAILABLE")
+
+    # TC-28. Отказ не создаёт лишнюю бронь
+    def test_failed_booking_no_changes(self):
+
+        self.prepare_booking()
+
+        before = len(
+            self.service.list_records().data
+        )
+
+        result = self.service.create_booking(
+            "DRIVER-01",
+            "A-01",
+            self.day,
+            time(10, 30),
+            time(11, 30)
+        )
+
+        after = len(
+            self.service.list_records().data
+        )
+
+        self.assertFalse(result.success)
+        self.assertEqual(result.code, "CONFLICT")
+        self.assertEqual(before, after)
+
+    # TC-29. Отказ не создаёт блокировку
+    def test_failed_block_no_changes(self):
+
+        self.prepare_booking()
+
+        before = len(
+            self.service.list_records().data
+        )
+
+        result = self.service.block_place(
+            "ADMIN-01",
+            "A-01",
+            self.day,
+            time(10, 0),
+            time(11, 0)
+        )
+
+        after = len(
+            self.service.list_records().data
+        )
+
+        self.assertFalse(result.success)
+        self.assertEqual(result.code, "CONFLICT")
+        self.assertEqual(before, after)
+
+    # TC-30. Некорректный тип даты
+    def test_invalid_date_type(self):
+
+        result = self.service.check_availability(
+            "A-01",
+            "10.12.2026",
+            time(10, 0),
+            time(11, 0)
+        )
+
+        self.assertFalse(result.success)
+        self.assertEqual(
+            result.code,
+            "VALIDATION_ERROR"
+        )
+
+class TestDataEncapsulation(unittest.TestCase):
+
+    def setUp(self):
+        self.service = BookingService()
+        self.day = date(2026, 12, 10)
+
+    # TC-31. Проверка инкапсуляции данных
+    def test_booking_data_encapsulation(self):
+
+        result = self.service.create_booking(
+            "DRIVER-01",
+            "A-01",
+            self.day,
+            time(10, 0),
+            time(11, 0)
+        )
+
+        self.assertTrue(result.success)
+
+        # Попытка изменить возвращённый объект
+        result.data.cancelled = True
+
+        availability = self.service.check_availability(
+            "A-01",
+            self.day,
+            time(10, 0),
+            time(11, 0)
+        )
+
+        self.assertFalse(availability.success)
+
+        self.assertEqual(
+            availability.code,
+            "CONFLICT"
+        )
+
 if __name__ == "__main__":
     unittest.main()
+
+    

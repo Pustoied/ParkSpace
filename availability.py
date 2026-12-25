@@ -33,6 +33,27 @@ class AvailabilityChecker:
         )
 
     @staticmethod
+    def _conflict_result(
+        record: Union[Booking, Block]
+    ) -> ApiResult:
+
+        kind = (
+            "бронирование"
+            if isinstance(record, Booking)
+            else "блокировка"
+        )
+
+        return ApiResult(
+            False,
+            "CONFLICT",
+            f"Обнаружен конфликт: {kind} "
+            f"{record.start:%H:%M}–{record.end:%H:%M}. "
+            f"Необходим промежуток не менее "
+            f"{BOOKING_BUFFER_MINUTES} минут."
+        )
+
+    
+    @staticmethod
     def check_availability(
         start: time,
         end: time,
@@ -47,20 +68,8 @@ class AvailabilityChecker:
                 record.start,
                 record.end
             ):
-
-                kind = (
-                    "бронирование"
-                    if isinstance(record, Booking)
-                    else "блокировка"
-                )
-
-                return ApiResult(
-                    False,
-                    "CONFLICT",
-                    f"Обнаружен конфликт: {kind} "
-                    f"{record.start:%H:%M}–{record.end:%H:%M}. "
-                    f"Необходим промежуток не менее "
-                    f"{BOOKING_BUFFER_MINUTES} минут."
+                return AvailabilityChecker._conflict_result(
+                    record
                 )
 
         return ApiResult(
